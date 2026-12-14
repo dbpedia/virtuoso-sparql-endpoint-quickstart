@@ -12,17 +12,20 @@ cd virtuoso-sparql-endpoint-quickstart
 COLLECTION_URI=https://databus.dbpedia.org/dbpedia/collections/dbpedia-snapshot-2022-03 VIRTUOSO_ADMIN_PASSWD=YourSecretPassword docker-compose up
 ```
 
-After a short delay your SPARQL endpoint will be running at [localhost:8890/sparql](localhost:8890/sparql). 
+On the first run, Compose builds the store and loader images. The store build fetches the [OpenLink DBpedia plugin](https://github.com/openlink/dbpedia-vad) from GitHub and packages it automatically. Once Virtuoso starts, the SPARQL endpoint is available at [localhost:8890/sparql](http://localhost:8890/sparql).
 
 Note that loading huge datasets to the Virtuoso triple store takes some time. Even though the SPARQL endpoint is up and running, the loading process might still take up to several hours depending on the amount of data you are trying to load. 
 
 In order to verify your setup more quickly you can use the following collection URI instead: 
 [https://databus.dbpedia.org/janfo/collections/quickstart-test](https://databus.dbpedia.org/janfo/collections/quickstart-test)
 
-Note that this collection is only a collection of RDF data to test drive the docker compose network and not a DBpedia release. After a short delay the resource [http://localhost:8890/page/Berlin](http://localhost:8890/page/Berlin) should be accessible. 
+This sample collection contains test RDF data. Once the loader installs the plugin, [localhost:8890/page/Berlin](http://localhost:8890/page/Berlin) should serve an HTML page. The properties shown depend on the data loaded.
+
+To test the plugin without downloading a collection, run `bash tests/dbpedia-vad.sh` with Docker Compose and curl installed. It uses a temporary database and a local Berlin label, checks the rendered page, and verifies that a missing package stops the loader.
 
 ## Troubleshooting
 
+- If you see `42VAD` and `dbpedia_dav.vad Reason: File not found` after updating an existing checkout, rerun your original command with `docker-compose up --build`. Use the same database directory and admin password. The rebuild supplies the package inside the `store` container.
 - `virtuoso-sparql-endpoint-quickstart_load_1 exited with code 1` something went wrong with loading the files, data may be incompletely loaded 
   - * `load_1      | *** Error 28000: [Virtuoso Driver]CL034: Bad login` you are not using the correct password (the one provided when starting the compose setup for the first time
 - `store_1     | 05:28:37 *** read-ahead of a free or out of range page dp L=318307, database not necessarily corrupted.` increase the memory settings (BUFFERS options) for the virtuoso database in config.env see [here](http://vos.openlinksw.com/owiki/wiki/VOS/VirtRDFPerformanceTuning#General%20Memory%20Usage%20Settings) for more details
@@ -33,11 +36,11 @@ Note that this collection is only a collection of RDF data to test drive the doc
 
 The Virtuoso SPARQL Endpoint Quickstart is a network of three different docker containers which are launched with docker-compose. The following containers are being run:
 
-* OpenLink VOS Instance ([openlink/virtuoso-opensource-7](https://hub.docker.com/r/openlink/virtuoso-opensource-7))
+* OpenLink VOS Instance ([store/Dockerfile](store/Dockerfile), based on [openlink/virtuoso-opensource-7](https://hub.docker.com/r/openlink/virtuoso-opensource-7))
 * DBpedia Databus Python Client ([dbpedia/databus-python-client](https://hub.docker.com/r/dbpedia/databus-python-client))
-* Loader/Installer ([dbpedia/virtuoso-sparql-endpoint-quickstart](https://hub.docker.com/repository/docker/dbpedia/virtuoso-sparql-endpoint-quickstart))
+* Loader/Installer ([quickstart/Dockerfile](quickstart/Dockerfile))
 
-Once the loading process has been completed, only the OpenLink VOS Instance will keep running. The other two containers will shut down once their job is done. By running `docker ps` you can see whether the download and loader container are still running. If there is only the OpenLink VOS Instance remaining, all your data has been loaded to the triple store.
+Run `docker-compose ps -a` to check progress. After a successful run, `download` and `quickstart` both exit with code 0 and `store` keeps running.
 
 The possible configurations for all containers are documented below. The repository includes an `.env` file containing all configurable environment parameters for the network.
 
@@ -75,6 +78,8 @@ Only change the docker-compose.yml if you know what you are doing. For most user
 
 #### Container 1: OpenLink VOS Instance
 
+The store image builds `dbpedia_dav.vad` from the OpenLink revision pinned by `DBPEDIA_VAD_COMMIT` in [store/Dockerfile](store/Dockerfile). A separate build stage keeps the build tools out of the runtime image. Virtuoso reads the package from `/opt/virtuoso-opensource/vad/dbpedia_dav.vad` inside `store`.
+
 You can read the full documentation of the docker image [here](https://hub.docker.com/r/openlink/virtuoso-opensource-7). The image requires one environment variable to set the admin password of the database:
 
 * `DBA_PASSWORD`: Your database admin password. It is recommended to set this by setting the `VIRTUOSO_ADMIN_PASSWD` variable in the `.env` file. 
@@ -100,14 +105,7 @@ The Python client stores files in a nested Databus layout below `DATA_DIR`. The 
 
 #### Container 3: Loader/Installer
 
-The loader/installer container is being pulled from ([dbpedia/virtuoso-sparql-endpoint-quickstart](https://hub.docker.com/repository/docker/dbpedia/virtuoso-sparql-endpoint-quickstart)).
-
-Alternatively, you could potentially modify and then build the loader/installer docker image by running
-
-```
-cd ./dbpedia-loader
-docker build -t dbpedia-virtuoso-loader .
-```
+Compose builds the loader from [quickstart/](quickstart/). It sets the DBpedia registry entries and asks Virtuoso to install the plugin before importing RDF. If installation fails, the loader prints Virtuoso's error and exits with code 1.
 
 You can configure the container with the following environment variables:
 

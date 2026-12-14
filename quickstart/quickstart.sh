@@ -11,7 +11,7 @@ run_virtuoso_cmd () {
    echo "$VIRT_OUTPUT" | tail -n+5 | perl -pe 's|^SQL> ||g'
    return 0
  else
-   echo -e "[ERROR] running the these commands in virtuoso:\n$1\nerror code: $VIRT_RETCODE\noutput:"
+   printf '[ERROR] Virtuoso command failed with exit code %s\n%s\n' "$VIRT_RETCODE" "$1"
    echo "$VIRT_OUTPUT"
    let 'ret = VIRT_RETCODE + 128'
    return $ret
@@ -74,7 +74,12 @@ echo "[INFO] Setting 'dbp_category' registry entry to ${DBP_CATEGORY}"
 run_virtuoso_cmd "registry_set ('dbp_category', '${DBP_CATEGORY}');"
 
 echo "[INFO] Installing VAD package 'dbpedia_dav.vad'"
-run_virtuoso_cmd "vad_install('/opt/virtuoso-opensource/vad/dbpedia_dav.vad', 0);"
+# VAD_INSTALL reports failures as result rows. Have isql check its return value.
+if ! run_virtuoso_cmd "select vad_install('/opt/virtuoso-opensource/vad/dbpedia_dav.vad', 0);
+exit \$if \$equ \$last[1] OK 0 1;"; then
+  echo "[ERROR] DBpedia VAD installation failed. Stopping before RDF import." >&2
+  exit 1
+fi
 
 #ensure that all supported formats get into the load list
 #(since we have to excluse graph-files *.* won't do the trick
